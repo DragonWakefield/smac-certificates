@@ -1,39 +1,54 @@
 import './App.css';
-import { useState } from 'react';
-import Form from 'react-bootstrap/Form';
-import Button from 'react-bootstrap/Button';
-import Papa from 'papaparse';
-import FillPDF from './components/pdfFiller';
-import FillWushuPDF from './components/WushuJudgesFiller';
+import { useEffect, useState } from 'react';
 import SMACCertificateForm from './components/SMACCertificateForm';
 import WushuJudgesCertificateForm from './components/WushuJudgesCertificateForm';
 
+const MODES = [
+    { id: 'SMAC', label: 'SMAC Ranks' },
+    { id: 'Wushu Judges', label: 'Wushu Judges' },
+];
+
 function App() {
-  const [mode, setMode] = useState('SMAC');
+    const [mode, setMode] = useState('SMAC');
 
-  const toggleMode = () => {
-    setMode(mode === 'SMAC' ? 'Wushu Judges' : 'SMAC');
-  };
+    useEffect(() => {
+        document.title = `${mode} Certificates`;
+    }, [mode]);
 
-  return (
-    <div className="App">
-      <title>{mode} Certificates</title>
-      <header className="App-header">
-        <h1>{mode} Certificates</h1>
-        <Button variant="secondary" onClick={toggleMode} className="mt-2">
-          Switch to {mode === 'SMAC' ? 'Wushu Judges' : 'SMAC'} Mode
-        </Button>
-      </header>
+    return (
+        <div className="App">
+            <header className="App-header">
+                <div className="App-header-inner">
+                    <div className="brand">
+                        <span className="brand-mark" aria-hidden="true">S</span>
+                        <div>
+                            <div className="brand-name">SMAC Certificates</div>
+                            <div className="brand-sub">Certificate generator</div>
+                        </div>
+                    </div>
+                    <nav className="mode-switch" role="tablist" aria-label="Certificate type">
+                        {MODES.map((m) => (
+                            <button
+                                key={m.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={mode === m.id}
+                                className={mode === m.id ? 'active' : ''}
+                                onClick={() => setMode(m.id)}
+                            >
+                                {m.label}
+                            </button>
+                        ))}
+                    </nav>
+                </div>
+            </header>
 
-      <div className='App-body'>
-        {mode === 'SMAC' ? (
-          <SMACCertificateForm />
-        ) : (
-          <WushuJudgesCertificateForm />
-        )}
-      </div>
-    </div>
-  );
+            <main className="App-body">
+                <h1 className="page-title">{mode === 'SMAC' ? 'Rank certificates' : 'Wushu judge certificates'}</h1>
+                {mode === 'SMAC' ? <SMACCertificateForm /> : <WushuJudgesCertificateForm />}
+            </main>
+        </div>
+    );
 }
 
 export default App;

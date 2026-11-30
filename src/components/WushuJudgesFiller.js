@@ -1,65 +1,68 @@
 import { PDFDocument } from 'pdf-lib';
 import download from 'downloadjs';
 
-// Function to create a single PDF page
+const TEMPLATE_URL = `${process.env.PUBLIC_URL}/templates/wushujudge5.pdf`;
+
+// pdf-lib can only embed PNG and JPEG. Anything else (WebP, GIF, HEIC that the
+// browser can decode, etc.) is redrawn onto a canvas and exported as PNG.
+const toEmbeddable = async (file) => {
+    const type = (file.type || '').toLowerCase();
+    if (type === 'image/png') return { kind: 'png', bytes: await file.arrayBuffer() };
+    if (type === 'image/jpeg' || type === 'image/jpg') return { kind: 'jpg', bytes: await file.arrayBuffer() };
+
+    const url = URL.createObjectURL(file);
+    try {
+        const img = await new Promise((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('This image format is not supported. Please use a PNG or JPG.'));
+            el.src = url;
+        });
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        canvas.getContext('2d').drawImage(img, 0, 0);
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        return { kind: 'png', bytes: await blob.arrayBuffer() };
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+};
+
 const createCertificatePage = async (props, templateBytes) => {
     const pdfDoc = await PDFDocument.load(templateBytes);
     const form = pdfDoc.getForm();
 
-    form.getTextField("name").setText(props.Name);
-    form.getTextField("serialNum").setText(props.Serial);
+    form.getTextField('name').setText((props.Name || '').trim());
+    form.getTextField('serialNum').setText((props.Serial || '').trim());
 
-    
     if (props.Image) {
-        const imageBytes = await props.Image.arrayBuffer();
-        const imageType = props.Image.type.includes('png')
-            ? await pdfDoc.embedPng(imageBytes)
-            : await pdfDoc.embedJpg(imageBytes);
-
-        const imageField = form.getButton("image");
-        imageField.setImage(imageType);
-
-        // if (imageField) {
-        //     const acroField = imageField.acroField;
-        //     const rect = acroField.getRect();  // Extracts position and size
-
-        //     const page = pdfDoc.getPage(0);
-        //     page.drawImage(imageType, {
-        //         x: rect.x,
-        //         y: rect.y - rect.height,  // Adjust to align within the field
-        //         width: rect.width,
-        //         height: rect.height
-        //     });
-        // } else {
-        //     console.warn("Image field not found in PDF. Drawing image at fallback position.");
-        //     const page = pdfDoc.getPage(0);
-        //     page.drawImage(imageType, { x: 350, y: 450, width: 100, height: 100 });
-        // }
+        const { kind, bytes } = await toEmbeddable(props.Image);
+        const image = kind === 'png' ? await pdfDoc.embedPng(bytes) : await pdfDoc.embedJpg(bytes);
+        form.getButton('image').setImage(image);
     }
 
     form.flatten();
     return pdfDoc;
 };
 
-// Main function to handle the creation of certificates
 const FillWushuPDF = async (dataEntries, filename) => {
-    const templateBytes = await fetch("./templates/wushujudge5.pdf").then(res => res.arrayBuffer());
+    const res = await fetch(TEMPLATE_URL);
+    if (!res.ok) throw new Error(`Could not load certificate template (${res.status}).`);
+    const templateBytes = await res.arrayBuffer();
+
+    const entries = Array.isArray(dataEntries) ? dataEntries : [dataEntries];
     const finalPdfDoc = await PDFDocument.create();
 
-    if (!Array.isArray(dataEntries)) {
-        dataEntries = [dataEntries];
-    }
-
-    for (let entry of dataEntries) {
-        console.log("Processing entry:", entry);
+    for (const entry of entries) {
         const singlePagePdf = await createCertificatePage(entry, templateBytes);
-        let [importedPage] = await finalPdfDoc.copyPages(singlePagePdf, [0]);
+        const [importedPage] = await finalPdfDoc.copyPages(singlePagePdf, [0]);
         finalPdfDoc.addPage(importedPage);
-        importedPage = null;
     }
 
     const pdfBytes = await finalPdfDoc.save();
-    download(pdfBytes, filename);
+    download(pdfBytes, filename, 'application/pdf');
+    return entries.length;
 };
 
 export default FillWushuPDF;

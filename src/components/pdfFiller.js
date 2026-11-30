@@ -1,39 +1,40 @@
 import { PDFDocument } from 'pdf-lib';
 import download from 'downloadjs';
+import { formatDate } from './formatDate';
 
-// Function to create a single PDF page
+const TEMPLATE_URL = `${process.env.PUBLIC_URL}/templates/cert2.pdf`;
+
+// Fill one copy of the template and return it as a standalone document
 const createCertificatePage = async (props, templateBytes) => {
-    
     const pdfDoc = await PDFDocument.load(templateBytes);
     const form = pdfDoc.getForm();
-    form.getTextField("Name").setText(props.Name);
-    form.getTextField("Rank").setText(props.Rank);
-    form.getTextField("Date").setText(props.Date);
+    form.getTextField('Name').setText((props.Name || '').trim());
+    form.getTextField('Rank').setText((props.Rank || '').trim());
+    form.getTextField('Date').setText(formatDate(props.Date));
 
     form.flatten();
     return pdfDoc;
 };
 
-// Main function to handle the creation of certificates
+// Build one PDF (one page per entry) and download it. Resolves to the page count.
 const FillPDF = async (dataEntries, filename) => {
-    // Fetch the template only once and reuse its bytes
-    const templateBytes = await fetch("./templates/cert2.pdf").then(res => res.arrayBuffer());
-    const finalPdfDoc = await PDFDocument.create();
+    const res = await fetch(TEMPLATE_URL);
+    if (!res.ok) throw new Error(`Could not load certificate template (${res.status}).`);
+    const templateBytes = await res.arrayBuffer();
 
-    if (!Array.isArray(dataEntries)) {
-        dataEntries = [dataEntries];  // Convert to array for uniform processing
-    }
-    // Process each entry
-    for (let entry of dataEntries) {
-        console.log("Processing entry:", entry);
+    const entries = Array.isArray(dataEntries) ? dataEntries : [dataEntries];
+    if (entries.length === 0) throw new Error('There are no certificates to generate.');
+
+    const finalPdfDoc = await PDFDocument.create();
+    for (const entry of entries) {
         const singlePagePdf = await createCertificatePage(entry, templateBytes);
-        let [importedPage] = await finalPdfDoc.copyPages(singlePagePdf, [0]);
+        const [importedPage] = await finalPdfDoc.copyPages(singlePagePdf, [0]);
         finalPdfDoc.addPage(importedPage);
-        importedPage = null;
     }
 
     const pdfBytes = await finalPdfDoc.save();
-    download(pdfBytes, filename);
+    download(pdfBytes, filename, 'application/pdf');
+    return entries.length;
 };
 
 export default FillPDF;
